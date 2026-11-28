@@ -112,10 +112,12 @@ export interface EvidenceItem {
 export interface HostProbe {
   /** ok: 응답 있음 · error: 응답 이상 · unknown: 확인 불가 */
   result: 'ok' | 'error' | 'unknown';
-  /** 화면에 그대로 쓰는 문구: '응답 있음' | '응답 이상' | '확인 불가' */
+  /** 화면에 그대로 쓰는 문구: '응답 있음' | '응답 느림' | '응답 이상' | '확인 불가'. 느림은 result가 ok이고 2초를 넘었을 때 */
   label: string;
   /** 참고용 (예: 401). 시간 초과·연결 실패처럼 응답이 없으면 null */
   httpStatus: number | null;
+  /** 응답이 올 때까지 걸린 시간(ms). 응답이 없으면 null */
+  latencyMs: number | null;
   checkedAt: string;
 }
 
@@ -177,10 +179,17 @@ export interface ProviderAlternatives {
 
 export interface ProviderStatus {
   providerId: ProviderId;
-  /** 공식 상태 JSON의 status.indicator 원래 값 (none · minor · major · critical · maintenance) */
+  /** official: 공급자가 발표한 공식 상태 · probe: 우리 서버가 직접 요청해 본 결과 (근거 패널의 hosts와 같은 값) */
+  source: 'official' | 'probe';
+  /** official이면 공식 상태 JSON의 status.indicator 원래 값 (none · minor · major · critical · maintenance), probe면 'probe' */
   indicator: string;
   state: 'operational' | 'degraded' | 'outage' | 'maintenance' | 'unknown';
+  /** 배지에 그대로 쓰는 문구. official: 정상·성능 저하·장애·점검 중·상태 확인 불가 · probe: 응답 있음·응답 느림·응답 이상·확인 불가 */
+  label: string;
+  /** official: 공급자 문구 · probe: 한국어 설명 (예: 주소 2개 모두 응답해요 · 0.4초) */
   description: string;
+  /** probe일 때 가장 느린 주소의 응답 시간(ms). official이거나 응답이 없으면 null */
+  latencyMs: number | null;
   fetchedAt: string;
 }
 

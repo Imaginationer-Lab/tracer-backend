@@ -5,7 +5,7 @@
 //   - 실패하면 알려진 외부 주소를 하나 더 불러서, 그것도 안 되면 우리 쪽 문제로 보고 '확인 불가'로 둔다.
 
 import { Injectable } from '@nestjs/common';
-import type { HostProbe, ServiceHost } from '../../api/contract.js';
+import type { HostProbe, ProviderStatus, ServiceHost } from '../../api/contract.js';
 import type { HostTarget } from '../../api/present.js';
 import { checkHost, resolvePublic } from './status-verify.js';
 
@@ -13,11 +13,15 @@ const CACHE_MS = 60_000;
 const MAX_CACHE = 5000;
 const TIMEOUT_MS = 5000;
 const BASELINE = 'https://www.google.com/generate_204';
+/** 우리 서버(한국)에서 미국 서버까지 요청 한 번이 보통 0.5~1초. 이보다 늦으면 사용자 쪽에서도 느릴 가능성이 크다 */
+export const SLOW_MS = 2000;
 
 export interface ProbeDeps {
   resolve: (host: string) => Promise<string[]>;
   /** 응답이 오면 상태 코드, 시간 초과·연결 실패면 throw */
   request: (url: string) => Promise<number>;
+  /** 응답 시간 재기 (테스트에서 바꿔 끼운다) */
+  now?: () => number;
 }
 
 const defaultDeps: ProbeDeps = {
@@ -31,6 +35,7 @@ const defaultDeps: ProbeDeps = {
 };
 
 const LABEL: Record<HostProbe['result'], string> = { ok: '응답 있음', error: '응답 이상', unknown: '확인 불가' };
+export const SLOW_LABEL = '응답 느림';
 
 /** 401·404·421처럼 서버가 요청을 읽고 거절한 4xx도 살아 있다는 뜻. 403·429는 상대가 우리를 막은 것이라 알 수 없다 */
 export function classifyStatus(status: number): HostProbe['result'] {
@@ -40,7 +45,13 @@ export function classifyStatus(status: number): HostProbe['result'] {
   return 'unknown';
 }
 
-const make = (result: HostProbe['result'], httpStatus: number | null): HostProbe => ({ result, label: LABEL[result], httpStatus, checkedAt: new Date().toISOString() });
+const make = (result: HostProbe['result'], httpStatus: number | null, latencyMs: number | null = null): HostProbe => ({
+  result,
+  label: result === 'ok' && latencyMs !== null && latencyMs > SLOW_MS ? SLOW_LABEL : LABEL[result],
+  httpStatus,
+  latencyMs,
+  checkedAt: new Date().toISOString(),
+});
 
 export async function probeHost(host: string, deps: ProbeDeps = defaultDeps): Promise<HostProbe> {
   let url: URL;
@@ -51,21 +62,24 @@ export async function probeHost(host: string, deps: ProbeDeps = defaultDeps): Pr
   }
   // 내부 주소로 풀리거나 DNS에서 안 풀리면 부르지 않는다
   if (url.hostname !== host || !(await checkHost(url, deps))) return make('unknown', null);
+  const now = deps.now ?? Date.now;
   let status: number | null = null;
+  const t0 = now();
   try {
     status = await deps.request(url.href);
   } catch {
     status = null;
   }
+  const latency = status === null ? null : Math.max(0, Math.round(now() - t0));
   const result = status === null ? 'error' : classifyStatus(status);
-  if (result !== 'error') return make(result, status);
+  if (result !== 'error') return make(result, status, latency);
   // 응답 이상이면 우리 서버 네트워크 문제인지 가려낸다
   try {
     await deps.request(BASELINE);
   } catch {
-    return make('unknown', status);
+    return make('unknown', status, latency);
   }
-  return make('error', status);
+  return make('error', status, latency);
 }
 
 @Injectable()
@@ -89,4 +103,22 @@ export class HostProber {
   async hosts(targets: HostTarget[]): Promise<ServiceHost[]> {
     return Promise.all(targets.map(async (t) => ({ name: t.name, host: t.host, probe: await this.probe(t.host), files: t.files })));
   }
+}
+
+export type ProbeSummary = Pick<ProviderStatus, 'state' | 'label' | 'description' | 'latencyMs'>;
+
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}초`;
+
+/** 서비스의 주소들 → 상태 배지 하나. 확인 불가인 주소는 판정에서 뺀다 */
+export function summarizeProbes(probes: HostProbe[]): ProbeSummary {
+  const known = probes.filter((p) => p.result !== 'unknown');
+  const slowest = known.reduce<number | null>((m, p) => (p.latencyMs === null ? m : Math.max(m ?? 0, p.latencyMs)), null);
+  if (!known.length) return { state: 'unknown', label: LABEL.unknown, description: '응답을 확인하지 못했어요', latencyMs: null };
+  const bad = known.filter((p) => p.result === 'error').length;
+  const n = known.length;
+  if (bad === n) return { state: 'outage', label: LABEL.error, description: n > 1 ? `주소 ${n}개 모두 응답이 이상해요` : '응답이 이상해요', latencyMs: slowest };
+  if (bad) return { state: 'degraded', label: LABEL.error, description: `주소 ${n}개 중 ${bad}개의 응답이 이상해요`, latencyMs: slowest };
+  const time = slowest === null ? '' : ` · ${seconds(slowest)}`;
+  if (slowest !== null && slowest > SLOW_MS) return { state: 'degraded', label: SLOW_LABEL, description: `응답이 느려요${time}`, latencyMs: slowest };
+  return { state: 'operational', label: LABEL.ok, description: `${n > 1 ? `주소 ${n}개 모두 ` : ''}응답해요${time}`, latencyMs: slowest };
 }
