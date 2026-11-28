@@ -207,7 +207,7 @@
                   "    pm.expect(h.host).to.not.include('*');",
                   "    pm.expect(h.name).to.eql(h.host.split('.')[0]);",
                   "    pm.expect(h.probe.result).to.be.oneOf(['ok', 'error', 'unknown']);",
-                  "    pm.expect(h.probe.label).to.eql(labels[h.probe.result]);",
+                  "    pm.expect(h.probe.label).to.eql(h.probe.result === 'ok' && h.probe.latencyMs > 2000 ? '응답 느림' : labels[h.probe.result]);",
                   "    pm.expect(new Date(h.probe.checkedAt).toString()).to.not.eql('Invalid Date');",
                   "    pm.expect(h.files).to.be.an('array');",
                   "  });",
@@ -425,10 +425,34 @@
             }
           ]
         },
-        {"name": "Toss Payments 공개 상태 (서버 목록)", "request": {"method": "GET", "url": "{{baseUrl}}/api/providers/toss-payments/status"}, "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('200 공식 상태 또는 502 상태 확인 불가', () => {", "  pm.expect(pm.response.code).to.be.oneOf([200, 502]);", "  const body = pm.response.json();", "  if (pm.response.code === 502) return pm.expect(body.error.code).to.eql('STATUS_UNAVAILABLE');", "  pm.expect(body.providerId).to.eql('toss-payments');", "  pm.expect(body.indicator).to.be.a('string');", "  pm.expect(body.state).to.be.oneOf(['operational', 'degraded', 'outage', 'maintenance', 'unknown']);", "  pm.expect(new Date(body.fetchedAt).toString()).to.not.eql('Invalid Date');", "});"]}}]},
+        {"name": "Toss Payments 공개 상태 (서버 목록)", "request": {"method": "GET", "url": "{{baseUrl}}/api/providers/toss-payments/status"}, "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('200 공식 상태 또는 502 상태 확인 불가', () => {", "  pm.expect(pm.response.code).to.be.oneOf([200, 502]);", "  const body = pm.response.json();", "  if (pm.response.code === 502) return pm.expect(body.error.code).to.eql('STATUS_UNAVAILABLE');", "  pm.expect(body.providerId).to.eql('toss-payments');", "  pm.expect(body.source).to.eql('official');", "  pm.expect(body.label).to.be.a('string');", "  pm.expect(body.indicator).to.be.a('string');", "  pm.expect(body.state).to.be.oneOf(['operational', 'degraded', 'outage', 'maintenance', 'unknown']);", "  pm.expect(new Date(body.fetchedAt).toString()).to.not.eql('Invalid Date');", "});"]}}]},
         {
-          "name": "Stripe → 실시간 연동 전 (404)",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/providers/stripe/status" },
+          "name": "Amazon S3 → 직접 확인 (공식 상태 없음)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/providers/aws-s3/status?analysisId={{analysisId}}" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 source=probe, 근거 패널과 같은 문구', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.providerId).to.eql('aws-s3');",
+                  "  pm.expect(body.source).to.eql('probe');",
+                  "  pm.expect(body.indicator).to.eql('probe');",
+                  "  pm.expect(body.state).to.be.oneOf(['operational', 'degraded', 'outage', 'unknown']);",
+                  "  pm.expect(body.label).to.be.oneOf(['응답 있음', '응답 느림', '응답 이상', '확인 불가']);",
+                  "  pm.expect(body.latencyMs === null || typeof body.latencyMs === 'number').to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "처음 보는 서비스·주소 없음 → 404",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/providers/no-such-service-zz/status" },
           "event": [
             {
               "listen": "test",

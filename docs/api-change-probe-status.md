@@ -31,7 +31,7 @@ export interface ProviderStatus {
    * probe:    '응답 있음' | '응답 느림' | '응답 이상' | '확인 불가'
    */
   label: string;
-  /** official: 공급자 문구 (예: All Systems Operational) · probe: 한국어 설명 (예: 주소 2개 모두 응답해요 · 0.4초) */
+  /** official: 공급자 문구 (예: All Systems Operational) · probe: 한국어 설명 (예: 주소 2개 모두 응답해요 · 0.4초, 주소가 하나면 응답해요 · 0.4초) */
   description: string;
   /** probe일 때 가장 느린 주소의 응답 시간(ms). official이거나 응답이 없으면 null */
   latencyMs: number | null;
@@ -87,7 +87,7 @@ GET /api/providers/aws-s3/status?analysisId=an_1a2b3c4d5e6f7a8b
   "indicator": "probe",
   "state": "operational",
   "label": "응답 있음",
-  "description": "주소 1개 모두 응답해요 · 0.6초",
+  "description": "응답해요 · 0.6초",
   "latencyMs": 612,
   "fetchedAt": "2026-11-28T06:10:00.000Z"
 }

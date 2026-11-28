@@ -191,9 +191,22 @@ SCR-002 진입 ── GET /api/providers/:id/status  (statusSupport가 live인 �
 - 새로 만들 때만 IP 토큰을 1 쓰고, 실패하면 돌려준다. 처음은 5~15초.
 - 실패하면 503 `ALTERNATIVES_UNAVAILABLE` (다시 시도 가능).
 
-### `GET /api/providers/:providerId/status`
+### `GET /api/providers/:providerId/status?analysisId=`
 
-FEAT-003. 서버가 서비스의 공개 상태 API(Statuspage 형식 `/api/v2/status.json`)를 대신 불러서 60초 캐시한다 (브라우저 CORS 회피).
+FEAT-003. **모든 서비스**에 상태 배지를 준다. `source`로 어디서 온 값인지 구분한다.
+
+- `source: "official"`: 서버가 서비스의 공개 상태 API(Statuspage 형식 `/api/v2/status.json`)를 대신 불러서 60초 캐시한다 (브라우저 CORS 회피).
+- `source: "probe"`: 공식 상태가 없거나 조회에 실패하면, 근거 패널의 `hosts`와 같은 주소에 직접 요청해 본 결과로 채운다 (호스트당 60초 캐시). 주소는 `analysisId`가 있으면 그 분석에서 찾은 것, 없거나 틀리면 서버가 아는 대표 주소(Stripe `api.stripe.com`, Amazon S3 `s3.amazonaws.com`).
+
+| 직접 확인 결과 | `state` | `label` |
+|---|---|---|
+| 응답한 주소가 모두 2초 안에 응답 | `operational` | 응답 있음 |
+| 모두 응답했지만 하나라도 2초를 넘음 | `degraded` | 응답 느림 |
+| 일부 주소가 5xx 또는 5초 시간 초과 | `degraded` | 응답 이상 |
+| 확인한 주소가 모두 5xx 또는 5초 시간 초과 | `outage` | 응답 이상 |
+| 모두 403·429이거나 우리 서버 네트워크 문제 | `unknown` | 확인 불가 |
+
+공식 상태 API가 있는지(`statusSupport: "live"`)는 서버가 정한다 (`src/server/providers/`).
 
 어떤 서비스가 `statusSupport: "live"`인지는 서버가 정한다 (`src/server/providers/`).
 
@@ -204,12 +217,14 @@ FEAT-003. 서버가 서비스의 공개 상태 API(Statuspage 형식 `/api/v2/st
 - 공개 상태 API가 없는 Stripe·AWS는 `none`이다 (Stripe 상태 페이지는 JSON API가 없고, AWS는 HTML만 있다).
 
 ```json
-{ "providerId": "supabase", "indicator": "none", "state": "operational", "description": "All Systems Operational", "fetchedAt": "2026-11-25T01:02:00Z" }
+{ "providerId": "supabase", "source": "official", "indicator": "none", "state": "operational", "label": "정상", "description": "All Systems Operational", "latencyMs": null, "fetchedAt": "2026-11-25T01:02:00Z" }
+{ "providerId": "aws-s3", "source": "probe", "indicator": "probe", "state": "operational", "label": "응답 있음", "description": "응답해요 · 0.6초", "latencyMs": 612, "fetchedAt": "2026-11-28T06:10:00Z" }
 ```
 
-- Statuspage `status.indicator` → `none: operational` · `minor: degraded` · `major/critical: outage` · `maintenance: maintenance`
-- 조회 실패 → `502 STATUS_UNAVAILABLE` ("상태 확인 불가 · 다시 조회"). 공식 상태를 "정상"으로 대신 채우지 않는다.
-- `statusSupport: "none"`인 서비스는 프론트가 호출하지 않고 "실시간 연동 전"을 띄운다.
+- Statuspage `status.indicator` → `none: operational` · `minor: degraded` · `major/critical: outage` · `maintenance: maintenance`. `label`은 정상 · 성능 저하 · 장애 · 점검 중 · 상태 확인 불가.
+- `label`을 배지에 그대로 쓴다. 직접 확인 결과를 "정상"으로 쓰지 않는다 (공식 발표가 아니라서).
+- 공식 상태도 확인할 주소도 없으면 `404 STATUS_NOT_SUPPORTED`. 공식 상태 조회가 실패했는데 주소도 없으면 `502 STATUS_UNAVAILABLE`.
+- 프론트는 `statusSupport`와 상관없이 모든 서비스에 대해 `?analysisId=`를 붙여 부른다.
 
 ### `GET /api/demo-events/current`
 
