@@ -188,3 +188,14 @@ function languageOf(path: string): string {
     'text'
   );
 }
+
+/** 저장된 세부정보 → 확인할 호스트. 예전 결과에는 targets가 없어서 저장된 근거의 endpoint로 정한다 */
+export function detailTargets(detail: StoredDetail, id: ProviderId): HostTarget[] {
+  return (
+    detail.targets ??
+    hostTargets(
+      detail.evidence.flatMap((e) => (e.endpoint ? [{ host: e.endpoint.host, path: e.path, line: e.line }] : [])),
+      serviceInfo(id, new Map()),
+    )
+  );
+}
