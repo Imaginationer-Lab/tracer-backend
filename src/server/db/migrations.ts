@@ -98,4 +98,16 @@ export const MIGRATIONS: { id: string; sql: string[] }[] = [
       )`,
     ],
   },
+  {
+    // 코드에 주소가 없는 서비스의 대표 주소 (AI가 찾고 서버가 검사한 것). 못 찾으면 hosts = []
+    id: '005_probe_hosts',
+    sql: [
+      `CREATE TABLE probe_hosts (
+        service_id text        PRIMARY KEY,
+        name       text        NOT NULL,
+        hosts      jsonb       NOT NULL,
+        checked_at timestamptz NOT NULL DEFAULT now()
+      )`,
+    ],
+  },
 ];

@@ -15,8 +15,9 @@ import { ApiException, ERRORS } from '../errors.js';
 import { GitHubClient, parseRepoUrl } from '../github/github.client.js';
 import { RepoLoader, type LoadPlan } from '../github/repo-loader.js';
 import { ClueClassifier } from '../llm/clue-classifier.js';
-import { detailTargets } from '../../api/present.js';
+import { bareTargets, detailTargets } from '../../api/present.js';
 import { HostProber } from '../providers/host-probe.js';
+import { ProbeHostFinder } from '../providers/probe-hosts.js';
 import { StatusRegistry } from '../providers/status-registry.js';
 import { EnginePool } from './engine-pool.js';
 import { RateLimiter } from './rate-limiter.js';
@@ -43,6 +44,7 @@ export class AnalysesService implements OnModuleInit {
     private readonly classifier: ClueClassifier,
     private readonly status: StatusRegistry,
     private readonly prober: HostProber,
+    private readonly finder: ProbeHostFinder,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -81,7 +83,22 @@ export class AnalysesService implements OnModuleInit {
   async get(id: string): Promise<Analysis> {
     const record = await this.repo.findById(id);
     if (!record) throw new ApiException('ANALYSIS_NOT_FOUND');
+    this.findHosts(record);
     return this.withStatus(toAnalysis(record));
+  }
+
+  /** 코드에 확인할 주소가 없는 서비스는 대표 주소를 백그라운드로 찾아 둔다 (상태 배지·근거 패널용, 서비스마다 한 번) */
+  private findHosts(record: AnalysisRecord): void {
+    if (record.status !== 'done' || !record.result || !record.details) return;
+    const details = record.details;
+    this.finder.discover(
+      record.result.providers
+        .filter((p) => {
+          const d = Object.hasOwn(details, p.id) ? details[p.id] : undefined;
+          return d && !detailTargets(d, p.id).length;
+        })
+        .map((p) => ({ id: p.id, name: p.name, role: p.role })),
+    );
   }
 
   /**
@@ -106,7 +123,9 @@ export class AnalysesService implements OnModuleInit {
     const { targets: _t, ...rest } = detail;
     const page = this.status.source(providerId)?.pageUrl;
     const provider = page && !rest.provider.statusPageUrl ? { ...rest.provider, statusPageUrl: page } : rest.provider;
-    return { ...rest, provider, hosts: await this.prober.hosts(detailTargets(detail, providerId as ProviderId)) };
+    const targets = detailTargets(detail, providerId as ProviderId);
+    // 코드에 주소가 없으면 AI가 찾아 둔 대표 주소 (찾는 중이면 기다리지 않는다)
+    return { ...rest, provider, hosts: await this.prober.hosts(targets.length ? targets : bareTargets(this.finder.known(providerId))) };
   }
 
   private async run(id: string, ref: Analysis['repo'], plan: LoadPlan): Promise<void> {

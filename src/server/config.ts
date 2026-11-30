@@ -28,6 +28,8 @@ export interface AppConfig {
   statusDiscoveryDaily: number;
   /** 대체 서비스 제안 모델 (스킬 문서를 읽고 판단, 답은 JSON 스키마) */
   alternativesModel: string;
+  /** 코드에 주소가 없는 서비스의 대표 주소를 AI 웹 검색으로 찾는 모델. 하루 상한은 statusDiscoveryDaily와 같은 값을 따로 센다 */
+  probeHostModel: string;
 }
 
 const DEFAULT_CORS_ORIGINS = ['http://localhost:9000', 'http://127.0.0.1:9000'];
@@ -83,5 +85,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     clueFixtureFile: env.CLUE_FIXTURE_FILE || null,
     statusDiscoveryDaily: int(env, 'STATUS_DISCOVERY_DAILY', 100, 0),
     alternativesModel: env.ALTERNATIVES_MODEL || 'claude-sonnet-5-5',
+    probeHostModel: env.PROBE_HOST_MODEL || 'claude-sonnet-5-5',
   };
 }

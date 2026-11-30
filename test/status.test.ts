@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HostProbe } from '../src/api/contract.js';
 import { classifyStatus, HostProber, probeHost, summarizeProbes, type ProbeDeps } from '../src/server/providers/host-probe.js';
 import { hostTargets } from '../src/api/present.js';
+import { findProbeHosts, parseHosts } from '../src/server/providers/probe-hosts.js';
 import { discoverOne, parseCandidates } from '../src/server/providers/status-registry.js';
 import { builtinStatus } from '../src/server/providers/status-sources.js';
 import { isPublicAddress, readStatus, verifyStatusPage, type VerifyDeps } from '../src/server/providers/status-verify.js';
@@ -136,7 +137,14 @@ describe('호스트별 응답 확인', () => {
     const d = probeDeps({ 'api.stripe.com': ['104.16.1.1'], 'down.acme.io': ['104.16.1.2'] }, { 'https://api.stripe.com/': 401, [BASE]: 204 });
     expect(await probeHost('api.stripe.com', d)).toMatchObject({ result: 'ok', label: '응답 있음', httpStatus: 401 });
     expect(await probeHost('down.acme.io', d)).toMatchObject({ result: 'error', label: '응답 이상', httpStatus: null });
-    expect(d.asked).toEqual(['https://api.stripe.com/', 'https://down.acme.io/', BASE]);
+    // 응답이 없으면 한 번 더 부른 뒤에 기준 주소
+    expect(d.asked).toEqual(['https://api.stripe.com/', 'https://down.acme.io/', 'https://down.acme.io/', BASE]);
+
+    // 첫 요청만 끊기면 두 번째 응답으로 판정한다
+    let calls = 0;
+    const flaky = { ...d, request: async () => (calls++ === 0 ? Promise.reject(new Error('reset')) : 404) };
+    expect(await probeHost('down.acme.io', flaky)).toMatchObject({ result: 'ok', httpStatus: 404 });
+    expect(calls).toBe(2);
 
     const offline = probeDeps({ 'down.acme.io': ['104.16.1.2'] }, {});
     expect(await probeHost('down.acme.io', offline)).toMatchObject({ result: 'unknown', label: '확인 불가' });
@@ -186,5 +194,31 @@ describe('호스트별 응답 확인', () => {
     const info = { id: 'openai', name: 'OpenAI', category: 'ai' as const, role: 'AI', statusPageUrl: null };
     const uses = ['a', 'b', 'c', 'd'].flatMap((h, i) => Array.from({ length: 4 - i }, (_, j) => ({ host: `${h}.openai.com`, path: `f${j}.ts`, line: 1 })));
     expect(hostTargets([...uses, { host: '*.openai.com', path: 'x.ts', line: 1 }], info).map((t) => t.host)).toEqual(['a.openai.com', 'b.openai.com', 'c.openai.com']);
+  });
+});
+
+describe('코드에 주소가 없는 서비스의 대표 주소 (AI가 찾음)', () => {
+  it('AI 답에서 호스트 이름만, 최대 2개', () => {
+    expect(parseHosts('찾았어요 {"hosts":["generativelanguage.googleapis.com"]}')).toEqual(['generativelanguage.googleapis.com']);
+    expect(parseHosts('{"hosts":["https://Bedrock-Runtime.us-east-1.amazonaws.com/v1","bedrock-runtime.us-east-1.amazonaws.com.","c.example.com"]}')).toEqual([
+      'bedrock-runtime.us-east-1.amazonaws.com',
+      'c.example.com',
+    ]);
+    for (const t of ['없음', '{"hosts":"a.com"}', '{"hosts":["*.openai.azure.com","localhost","10.0.0.1","a.com:8443",1]}']) expect(parseHosts(t), t).toEqual([]);
+  });
+
+  it('공인 IP로 풀리는 주소만 남긴다', async () => {
+    const dns: Record<string, string[]> = { 'api.acme.io': ['104.16.1.1'], 'evil.acme.io': ['169.254.169.254'] };
+    const resolve = async (h: string) => {
+      if (!dns[h]) throw new Error('ENOTFOUND');
+      return dns[h]!;
+    };
+    const asked: unknown[] = [];
+    const ask = async (s: unknown) => (asked.push(s), ['evil.acme.io', 'api.acme.io', 'gone.acme.io']);
+    const service = { id: 'acme', name: 'Acme', role: 'AI 모델 호출' };
+    // 내부 주소로 풀리는 것, DNS에 없는 것은 빼고, 2개까지만 본다
+    expect(await findProbeHosts(service, { ask, resolve })).toEqual(['api.acme.io']);
+    expect(await findProbeHosts(service, { ask: async () => ['nowhere.acme.io', 'evil.acme.io'], resolve })).toEqual([]);
+    expect(asked).toEqual([service]);
   });
 });

@@ -172,6 +172,23 @@ export class AnalysisRepository {
     }));
   }
 
+  async loadProbeHosts(): Promise<{ id: string; hosts: string[]; checkedAt: number }[]> {
+    const { rows } = await this.pool.query<{ service_id: string; hosts: unknown; checked_at: Date }>('SELECT service_id, hosts, checked_at FROM probe_hosts');
+    return rows.map((r) => ({
+      id: r.service_id,
+      hosts: Array.isArray(r.hosts) ? r.hosts.filter((h): h is string => typeof h === 'string') : [],
+      checkedAt: r.checked_at.getTime(),
+    }));
+  }
+
+  async saveProbeHosts(row: { id: string; name: string; hosts: string[] }): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO probe_hosts (service_id, name, hosts, checked_at) VALUES ($1, $2, $3, now())
+       ON CONFLICT (service_id) DO UPDATE SET name = EXCLUDED.name, hosts = EXCLUDED.hosts, checked_at = now()`,
+      [row.id, row.name.slice(0, 100), JSON.stringify(row.hosts)],
+    );
+  }
+
   async findAlternatives(key: string): Promise<{ plan: AltPlan; createdAt: Date } | null> {
     const { rows } = await this.pool.query<{ plan: AltPlan; created_at: Date }>('SELECT plan, created_at FROM alternatives WHERE key = $1', [key]);
     return rows[0] ? { plan: rows[0].plan, createdAt: rows[0].created_at } : null;
