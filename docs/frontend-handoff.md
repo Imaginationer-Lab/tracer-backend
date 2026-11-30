@@ -197,20 +197,21 @@ SDK 호출이면 `endpoint`가 `null`이다 (예제 저장소의 S3: `src/storag
 - `alternatives: []`면 "대체할 서비스가 없어요" (200, 오류 아님).
 - 타입·정렬·예시: `docs/api-change-alternatives.md`. 실패하면 503 `ALTERNATIVES_UNAVAILABLE`(다시 시도).
 
-### 3-4. `GET /providers/:providerId/status` 공급자 공개 상태
+### 3-4. `GET /providers/:providerId/status?analysisId=` 공급자 상태
 
-`statusSupport === "live"`인 서비스만 부른다. 서버가 60초 캐시한다.
+**모든 서비스에 대해** `?analysisId={분석 id}`를 붙여 부른다. 서버가 60초 캐시한다. `source`로 어디서 온 값인지 구분한다: `official`은 공급자가 발표한 공식 상태, `probe`는 공식 상태가 없어서 우리 서버가 근거 패널의 `hosts`와 같은 주소에 직접 요청해 본 결과 (판정 표는 `docs/api.md`).
 
 - `live`인 서비스: 서버 목록에 공개 상태 API가 있는 곳(Supabase, Toss Payments, GitHub, Sentry, OpenAI, Vercel, Cloudflare, Notion 등 28곳)과, 처음 보는 서비스 중 서버가 상태 페이지를 찾아 검증한 곳.
 - 처음 보는 서비스는 분석이 끝난 뒤 서버가 백그라운드로 상태 페이지를 찾는다. 그래서 같은 분석을 나중에 다시 조회하면 `none`이 `live`로 바뀌어 있을 수 있다. 프론트가 할 일은 없다 (받은 값대로 그린다).
 
 ```json
-{ "providerId": "supabase", "indicator": "none", "state": "operational", "description": "All Systems Operational", "fetchedAt": "2026-11-25T04:21:02.186Z" }
+{ "providerId": "supabase", "source": "official", "indicator": "none", "state": "operational", "label": "정상", "description": "All Systems Operational", "latencyMs": null, "fetchedAt": "2026-11-25T04:21:02.186Z" }
+{ "providerId": "aws-s3", "source": "probe", "indicator": "probe", "state": "operational", "label": "응답 있음", "description": "응답해요 · 0.6초", "latencyMs": 612, "fetchedAt": "2026-11-28T06:10:00.000Z" }
 ```
 
-- `state`: `operational` · `degraded` · `outage` · `maintenance` · `unknown` (`indicator`가 Statuspage 원래 값)
+- `state`: `operational` · `degraded` · `outage` · `maintenance` · `unknown` (색). 문구는 `label`을 그대로 쓴다.
 - 실패하면 `502 STATUS_UNAVAILABLE` → 그 공급자 행에만 "상태 확인 불가 · 다시 조회". 공급자 목록과 파일 트리는 그대로 쓴다.
-- `statusSupport: "none"`인 서비스(Stripe·Amazon S3 등)를 부르면 `404 STATUS_NOT_SUPPORTED`가 온다. 부르지 말고 "실시간 연동 전"을 표시한다.
+- 공식 상태도 확인할 주소도 없으면 `404 STATUS_NOT_SUPPORTED` (드묾). 이때만 "상태 확인 불가"를 표시한다.
 
 ### 3-5. `GET /demo-events/current` 데모 재현 이벤트
 
@@ -376,11 +377,10 @@ export interface DemoEvent { providerId: ProviderId; title: string; httpStatus: 
 
 - 행 구성: `name` + `role`, "근거 파일 `fileCount`개"
 - 상태 뱃지:
-  - `statusSupport: 'live'`
+  - 모든 서비스
     - 조회 중: "조회 중"
-    - 성공: `state`를 한국어로 바꿔 표시 (`operational` 정상 · `degraded` 성능 저하 · `outage` 장애 · `maintenance` 점검 중 · `unknown` 상태 확인 불가) + "공식 상태 · HH:mm 조회" (`fetchedAt`)
+    - 성공: `label` 그대로 (`state`로 색) + `source: 'official'`이면 "공식 상태 · HH:mm 조회", `source: 'probe'`면 "직접 확인 · HH:mm" (`fetchedAt`)
     - 실패: "상태 확인 불가 · 다시 조회"
-  - `statusSupport: 'none'`: "실시간 연동 전" + "공식 상태 미연동"
 - 각주: "탐지 결과는 정적 분석 기반의 점검 후보예요. 간접 호출은 누락될 수 있어요."
 
 ### 파일 트리

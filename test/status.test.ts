@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { classifyStatus, HostProber, probeHost, type ProbeDeps } from '../src/server/providers/host-probe.js';
+import type { HostProbe } from '../src/api/contract.js';
+import { classifyStatus, HostProber, probeHost, summarizeProbes, type ProbeDeps } from '../src/server/providers/host-probe.js';
 import { hostTargets } from '../src/api/present.js';
 import { discoverOne, parseCandidates } from '../src/server/providers/status-registry.js';
 import { builtinStatus } from '../src/server/providers/status-sources.js';
@@ -159,6 +160,26 @@ describe('호스트별 응답 확인', () => {
     expect(d.asked).toEqual(['https://api.stripe.com/']);
     expect(a[0]).toMatchObject({ name: 'api', host: 'api.stripe.com', probe: { result: 'ok' }, files: [] });
     expect(b).toEqual(a);
+  });
+
+  it('응답 시간을 재고, 2초를 넘으면 응답 느림 (result는 ok)', async () => {
+    const d = probeDeps({ 'api.stripe.com': ['104.16.1.1'] }, { 'https://api.stripe.com/': 404 });
+    let t = 0;
+    const slow = { ...d, now: () => t, request: async (u: string) => ((t += 2500), d.request(u)) };
+    expect(await probeHost('api.stripe.com', slow)).toMatchObject({ result: 'ok', label: '응답 느림', latencyMs: 2500 });
+    const fast = { ...d, now: () => t, request: async (u: string) => ((t += 400), d.request(u)) };
+    expect(await probeHost('api.stripe.com', fast)).toMatchObject({ result: 'ok', label: '응답 있음', latencyMs: 400 });
+  });
+
+  it('주소들 → 상태 배지 하나 (확인 불가는 판정에서 뺀다)', () => {
+    const p = (result: HostProbe['result'], latencyMs: number | null = 300): HostProbe => ({ result, label: '', httpStatus: null, latencyMs, checkedAt: '' });
+    expect(summarizeProbes([p('ok', 300), p('ok', 612)])).toEqual({ state: 'operational', label: '응답 있음', description: '주소 2개 모두 응답해요 · 0.6초', latencyMs: 612 });
+    expect(summarizeProbes([p('ok', 2400)])).toMatchObject({ state: 'degraded', label: '응답 느림', latencyMs: 2400 });
+    expect(summarizeProbes([p('ok'), p('error', null)])).toMatchObject({ state: 'degraded', label: '응답 이상', description: '주소 2개 중 1개의 응답이 이상해요' });
+    expect(summarizeProbes([p('error', null), p('unknown', null)])).toMatchObject({ state: 'outage', label: '응답 이상' });
+    expect(summarizeProbes([p('ok'), p('unknown', null)])).toMatchObject({ state: 'operational', description: '응답해요 · 0.3초' });
+    expect(summarizeProbes([p('unknown', null)])).toMatchObject({ state: 'unknown', label: '확인 불가', latencyMs: null });
+    expect(summarizeProbes([])).toMatchObject({ state: 'unknown' });
   });
 
   it('서비스당 최대 3개, 부르는 파일이 많은 순', () => {

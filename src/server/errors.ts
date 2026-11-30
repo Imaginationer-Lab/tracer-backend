@@ -11,7 +11,7 @@ export const ERRORS: Record<ErrorCode, { status: number; message: string; retrya
   ANALYSIS_NOT_FOUND: { status: 404, message: '분석 결과를 찾을 수 없어요.', retryable: false },
   ANALYSIS_NOT_READY: { status: 409, message: '아직 분석 중이에요.', retryable: true },
   PROVIDER_NOT_FOUND: { status: 404, message: '이 분석 결과에 없는 서비스예요.', retryable: false },
-  STATUS_NOT_SUPPORTED: { status: 404, message: '이 공급자는 실시간 상태 연동 전이에요.', retryable: false },
+  STATUS_NOT_SUPPORTED: { status: 404, message: '이 서비스는 상태를 확인할 주소가 없어요.', retryable: false },
   STATUS_UNAVAILABLE: { status: 502, message: '공급자 상태를 확인하지 못했어요.', retryable: true },
   DEMO_EVENT_INVALID: { status: 500, message: '데모 이벤트를 불러오지 못했어요.', retryable: false },
   ORIGIN_NOT_ALLOWED: { status: 403, message: '허용되지 않은 출처에서 온 요청이에요.', retryable: false },
