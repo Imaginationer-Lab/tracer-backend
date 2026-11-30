@@ -63,14 +63,18 @@ export async function probeHost(host: string, deps: ProbeDeps = defaultDeps): Pr
   // 내부 주소로 풀리거나 DNS에서 안 풀리면 부르지 않는다
   if (url.hostname !== host || !(await checkHost(url, deps))) return make('unknown', null);
   const now = deps.now ?? Date.now;
-  let status: number | null = null;
-  const t0 = now();
-  try {
-    status = await deps.request(url.href);
-  } catch {
-    status = null;
-  }
-  const latency = status === null ? null : Math.max(0, Math.round(now() - t0));
+  const attempt = async (): Promise<{ status: number | null; latency: number | null }> => {
+    const t0 = now();
+    try {
+      const s = await deps.request(url.href);
+      return { status: s, latency: Math.max(0, Math.round(now() - t0)) };
+    } catch {
+      return { status: null, latency: null };
+    }
+  };
+  // 응답이 아예 없으면 한 번 더 (오래 쉬던 연결을 다시 쓰다 끊기는 경우가 있다)
+  let { status, latency } = await attempt();
+  if (status === null) ({ status, latency } = await attempt());
   const result = status === null ? 'error' : classifyStatus(status);
   if (result !== 'error') return make(result, status, latency);
   // 응답 이상이면 우리 서버 네트워크 문제인지 가려낸다

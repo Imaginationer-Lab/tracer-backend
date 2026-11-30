@@ -137,7 +137,14 @@ describe('호스트별 응답 확인', () => {
     const d = probeDeps({ 'api.stripe.com': ['104.16.1.1'], 'down.acme.io': ['104.16.1.2'] }, { 'https://api.stripe.com/': 401, [BASE]: 204 });
     expect(await probeHost('api.stripe.com', d)).toMatchObject({ result: 'ok', label: '응답 있음', httpStatus: 401 });
     expect(await probeHost('down.acme.io', d)).toMatchObject({ result: 'error', label: '응답 이상', httpStatus: null });
-    expect(d.asked).toEqual(['https://api.stripe.com/', 'https://down.acme.io/', BASE]);
+    // 응답이 없으면 한 번 더 부른 뒤에 기준 주소
+    expect(d.asked).toEqual(['https://api.stripe.com/', 'https://down.acme.io/', 'https://down.acme.io/', BASE]);
+
+    // 첫 요청만 끊기면 두 번째 응답으로 판정한다
+    let calls = 0;
+    const flaky = { ...d, request: async () => (calls++ === 0 ? Promise.reject(new Error('reset')) : 404) };
+    expect(await probeHost('down.acme.io', flaky)).toMatchObject({ result: 'ok', httpStatus: 404 });
+    expect(calls).toBe(2);
 
     const offline = probeDeps({ 'down.acme.io': ['104.16.1.2'] }, {});
     expect(await probeHost('down.acme.io', offline)).toMatchObject({ result: 'unknown', label: '확인 불가' });
