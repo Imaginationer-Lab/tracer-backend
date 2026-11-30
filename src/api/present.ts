@@ -17,12 +17,21 @@ export type StoredDetail = Omit<ProviderDetail, 'hosts'> & { targets?: HostTarge
 export const MAX_HOSTS = 3;
 const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
+/** 소문자·끝 점 제거 후 호스트 이름 모양이면 그 값, 아니면 null ('*' 같은 동적 호스트 포함) */
+export function normalizeHost(raw: string): string | null {
+  const host = raw.trim().toLowerCase().replace(/\.$/, '');
+  return HOSTNAME.test(host) ? host : null;
+}
+
+/** 코드 위치 없이 주소만 있는 확인 대상 (서버가 아는 대표 주소, AI가 찾은 주소) */
+export const bareTargets = (hosts: string[]): HostTarget[] => hosts.slice(0, MAX_HOSTS).map((host) => ({ name: host.split('.')[0]!, host, files: [] }));
+
 /** 근거의 endpoint.host → 서비스당 최대 3개 (부르는 파일이 많은 순). '*'가 들어간 동적 호스트는 뺀다. 없으면 대표 호스트 */
 export function hostTargets(uses: { host: string; path: string; line: number }[], info: ServiceInfo): HostTarget[] {
   const byHost = new Map<string, Map<string, number>>();
   for (const u of uses) {
-    const host = u.host.toLowerCase().replace(/\.$/, '');
-    if (!HOSTNAME.test(host)) continue;
+    const host = normalizeHost(u.host);
+    if (!host) continue;
     const files = byHost.get(host) ?? new Map<string, number>();
     files.set(u.path, Math.min(files.get(u.path) ?? Infinity, u.line));
     byHost.set(host, files);
@@ -31,8 +40,7 @@ export function hostTargets(uses: { host: string; path: string; line: number }[]
     .map(([host, files]) => ({ name: host.split('.')[0]!, host, files: [...files].map(([path, line]) => ({ path, line })).sort((a, b) => a.path.localeCompare(b.path)) }))
     .sort((a, b) => b.files.length - a.files.length || a.host.localeCompare(b.host))
     .slice(0, MAX_HOSTS);
-  if (!out.length && info.probeHost) out.push({ name: info.probeHost.split('.')[0]!, host: info.probeHost, files: [] });
-  return out;
+  return out.length || !info.probeHost ? out : bareTargets([info.probeHost]);
 }
 
 const PRIORITY: Record<Evidence['kind'], number> = {
