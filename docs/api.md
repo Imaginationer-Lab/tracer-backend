@@ -197,6 +197,8 @@ FEAT-003. **모든 서비스**에 상태 배지를 준다. `source`로 어디서
 
 - `source: "official"`: 서버가 서비스의 공개 상태 API(Statuspage 형식 `/api/v2/status.json`)를 대신 불러서 60초 캐시한다 (브라우저 CORS 회피).
 - `source: "probe"`: 공식 상태가 없거나 조회에 실패하면, 근거 패널의 `hosts`와 같은 주소에 직접 요청해 본 결과로 채운다 (호스트당 60초 캐시). 주소는 `analysisId`가 있으면 그 분석에서 찾은 것, 없거나 틀리면 서버가 아는 대표 주소(Stripe `api.stripe.com`, Amazon S3 `s3.amazonaws.com`).
+  - 코드에 주소가 없는 서비스(SDK로만 부르거나 주소가 동적)는 AI(웹 검색, `PROBE_HOST_MODEL`)가 그 서비스의 공개 API 주소를 찾고, 서버가 공인 IP로 풀리는지 확인한 것만 `probe_hosts`에 저장해 쓴다 (서비스당 최대 2개, 못 찾으면 7일 뒤 다시, 하루 상한은 `STATUS_DISCOVERY_DAILY`와 같은 값을 따로 셈). 분석 결과를 읽을 때 백그라운드로 미리 찾고, 상태 조회 때 찾는 중이면 최대 40초 기다린다. 새로 찾는 건 `analysisId`의 분석 결과에 있는 서비스만. 근거 패널 `hosts`에도 찾은 주소가 들어간다 (`files: []`).
+  - 고객마다 주소가 다른 서비스(Azure OpenAI `<resource>.openai.azure.com`, Supabase `<project>.supabase.co`)는 공통 주소가 없어 찾지 못한다.
 
 | 직접 확인 결과 | `state` | `label` |
 |---|---|---|
